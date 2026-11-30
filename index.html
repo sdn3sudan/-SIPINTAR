@@ -2534,9 +2534,9 @@
       SESSION_PASS = n; SESSION_HASH = await sha256Hash(n + currentUser.nip); toast('Password diperbarui.', 'ok'); ['pass-old', 'pass-new', 'pass-confirm'].forEach(function (i) { $(i).value = ''; });
     }
     function fillCloudForm() { try { if (currentUser && currentUser.admin) setTimeout(loadDisabled, 0); } catch (e) { } var c = cloudCfg(); $('cfg-cloud-url').value = c.url; try { $('cfg-cloud-token').closest('.form-control-box').style.display = 'none'; } catch (e) { }  var sel = $('reset-pw-user'); if (sel && !sel.options.length) USERS.forEach(function (u) { var o = document.createElement('option'); o.value = u.nip; o.textContent = u.name + (u.nip === 'admin' ? '' : ' (' + u.nip + ')'); sel.appendChild(o); }); }
-    var DISABLED_SET = {}, PENDING_N = 0;
+    var DISABLED_SET = {}, PENDING_N = 0, PENDING_WHY = '';
     async function loadDisabled() {
-      try { var r = await cloudCall({ action: 'listDisabled' }, 20000); DISABLED_SET = {}; PENDING_N = r.pending || 0; (r.list || []).forEach(function (n) { DISABLED_SET[n] = 1; }); } catch (e) { }
+      try { var r = await cloudCall({ action: 'listDisabled' }, 20000); DISABLED_SET = {}; PENDING_N = r.pending || 0; PENDING_WHY = r.pendingWhy || ''; (r.list || []).forEach(function (n) { DISABLED_SET[n] = 1; }); } catch (e) { }
       fillActiveSelect();
     }
     function fillActiveSelect() {
@@ -2550,7 +2550,7 @@
       if (st) {
         st.textContent = nip ? ('Status akun: ' + (off ? 'NONAKTIF' : 'Aktif')) : '';
         if (PENDING_N) {
-          var w = document.createElement('div'); w.style.cssText = 'margin-top:6px;color:#ffc46b;'; w.textContent = PENDING_N + ' perubahan belum terkirim ke SIPANDA. ';
+          var w = document.createElement('div'); w.style.cssText = 'margin-top:6px;color:#ffc46b;'; w.textContent = PENDING_N + ' perubahan belum terkirim ke SIPANDA. ' + (PENDING_WHY ? 'Penyebab: ' + PENDING_WHY + ' ' : '');
           var bt = document.createElement('button'); bt.className = 'btn-act'; bt.style.cssText = 'padding:2px 10px;font-size:.74rem;'; bt.textContent = 'Kirim ulang'; bt.onclick = loadDisabled;
           w.appendChild(bt); st.appendChild(w);
         }
@@ -2565,7 +2565,7 @@
         var r = await cloudCall({ action: 'setActive', nip: nip, active: !off }, 30000);
         if (off) DISABLED_SET[nip] = 1; else delete DISABLED_SET[nip];
         fillActiveSelect();
-        toast('Akun ' + u.name + (off ? ' dinonaktifkan' : ' diaktifkan kembali') + (r.sipanda === false ? '. Tersimpan di SIPINTAR, tetapi belum terkirim ke SIPANDA. Akan dicoba lagi otomatis saat menu ini dibuka, atau tekan Kirim ulang.' : ' dan sudah tersinkron ke SIPANDA.'), r.sipanda === false ? 'err' : 'ok');
+        toast('Akun ' + u.name + (off ? ' dinonaktifkan' : ' diaktifkan kembali') + (r.sipanda === false ? '. Tersimpan di SIPINTAR, tetapi belum terkirim ke SIPANDA. ' + (r.why || '') : ' dan sudah tersinkron ke SIPANDA.'), r.sipanda === false ? 'err' : 'ok');
         loadDisabled();
       } catch (e) { toast(e.message || 'Gagal mengubah status akun.', 'err'); }
     }
