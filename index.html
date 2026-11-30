@@ -2897,6 +2897,7 @@
       }, 4000);
     }
     async function spdAutoAll() {      // saat login: tarik data terbaru dari cloud SIPINTAR, lalu kirim kelas-kelas wali ke SIPANDA
+      if (currentUser && currentUser.admin && ssoReady()) { setTimeout(function () { kgPushSipanda(null, false); }, 2500); return; }   // admin: otomatis samakan tugas semua guru ke SIPANDA
       if (!currentUser || !ssoReady() || currentUser.head || currentUser.admin) return;
       var t0 = Date.now(); while (syncing && Date.now() - t0 < 15000) await sleep(300);
       await syncNow(false);
@@ -3050,7 +3051,7 @@
       if (!currentUser || !currentUser.admin) return;
       if (!ssoReady()) { var m0 = 'Belum tersinkron ke SIPANDA: login ulang sebagai admin (masukkan password) lalu klik "Sinkronkan Semua ke SIPANDA".'; if (st) st.textContent = m0; toast(m0, 'err'); return; }
       var entries = USERS.filter(function (u) { return !u.admin && !u.head && (!nips || nips.indexOf(u.nip) >= 0); }).map(function (u) {
-        return { username: u.nip, wali: u.homeroom, pai: !!u.pai, paiKelas: u.pai && u.paiCls && u.paiCls.length ? u.paiCls : [], inggris: u.english, kka: u.coding };
+        return { username: u.nip, nama: u.name, wali: u.homeroom, pai: !!u.pai, paiKelas: u.pai && u.paiCls && u.paiCls.length ? u.paiCls : [], inggris: u.english, kka: u.coding };
       });
       if (st) st.textContent = 'Menyinkronkan ke SIPANDA…';
       try {
