@@ -2534,9 +2534,9 @@
       SESSION_PASS = n; SESSION_HASH = await sha256Hash(n + currentUser.nip); toast('Password diperbarui.', 'ok'); ['pass-old', 'pass-new', 'pass-confirm'].forEach(function (i) { $(i).value = ''; });
     }
     function fillCloudForm() { try { if (currentUser && currentUser.admin) setTimeout(loadDisabled, 0); } catch (e) { } var c = cloudCfg(); $('cfg-cloud-url').value = c.url; try { $('cfg-cloud-token').closest('.form-control-box').style.display = 'none'; } catch (e) { }  var sel = $('reset-pw-user'); if (sel && !sel.options.length) USERS.forEach(function (u) { var o = document.createElement('option'); o.value = u.nip; o.textContent = u.name + (u.nip === 'admin' ? '' : ' (' + u.nip + ')'); sel.appendChild(o); }); }
-    var DISABLED_SET = {};
+    var DISABLED_SET = {}, PENDING_N = 0;
     async function loadDisabled() {
-      try { var r = await cloudCall({ action: 'listDisabled' }, 20000); DISABLED_SET = {}; (r.list || []).forEach(function (n) { DISABLED_SET[n] = 1; }); } catch (e) { }
+      try { var r = await cloudCall({ action: 'listDisabled' }, 20000); DISABLED_SET = {}; PENDING_N = r.pending || 0; (r.list || []).forEach(function (n) { DISABLED_SET[n] = 1; }); } catch (e) { }
       fillActiveSelect();
     }
     function fillActiveSelect() {
@@ -2547,7 +2547,14 @@
     function showActiveStatus() {
       var nip = $('active-user') ? $('active-user').value : '', off = !!DISABLED_SET[nip], b = $('btn-toggle-active'), st = $('active-status');
       if (b) b.innerHTML = off ? '<i class="fa-solid fa-user-check"></i> Aktifkan Kembali' : '<i class="fa-solid fa-user-slash"></i> Nonaktifkan';
-      if (st) st.textContent = nip ? ('Status akun: ' + (off ? 'NONAKTIF' : 'Aktif')) : '';
+      if (st) {
+        st.textContent = nip ? ('Status akun: ' + (off ? 'NONAKTIF' : 'Aktif')) : '';
+        if (PENDING_N) {
+          var w = document.createElement('div'); w.style.cssText = 'margin-top:6px;color:#ffc46b;'; w.textContent = PENDING_N + ' perubahan belum terkirim ke SIPANDA. ';
+          var bt = document.createElement('button'); bt.className = 'btn-act'; bt.style.cssText = 'padding:2px 10px;font-size:.74rem;'; bt.textContent = 'Kirim ulang'; bt.onclick = loadDisabled;
+          w.appendChild(bt); st.appendChild(w);
+        }
+      }
     }
     async function toggleUserActive() {
       if (!currentUser || !currentUser.admin) { toast('Khusus admin.', 'err'); return; }
@@ -2558,7 +2565,8 @@
         var r = await cloudCall({ action: 'setActive', nip: nip, active: !off }, 30000);
         if (off) DISABLED_SET[nip] = 1; else delete DISABLED_SET[nip];
         fillActiveSelect();
-        toast('Akun ' + u.name + (off ? ' dinonaktifkan' : ' diaktifkan kembali') + (r.sipanda === false ? '. Catatan: perubahan belum diteruskan ke SIPANDA (cek SIPANDA_URL di SIPINTAR).' : '.'), r.sipanda === false ? 'err' : 'ok');
+        toast('Akun ' + u.name + (off ? ' dinonaktifkan' : ' diaktifkan kembali') + (r.sipanda === false ? '. Tersimpan di SIPINTAR, tetapi belum terkirim ke SIPANDA. Akan dicoba lagi otomatis saat menu ini dibuka, atau tekan Kirim ulang.' : ' dan sudah tersinkron ke SIPANDA.'), r.sipanda === false ? 'err' : 'ok');
+        loadDisabled();
       } catch (e) { toast(e.message || 'Gagal mengubah status akun.', 'err'); }
     }
     async function resetUserPassword() {
@@ -3768,9 +3776,8 @@ V.pengaturan=async el=>{
   if(!ad)return;
   const us=await api('users.list');
   $('#adm').innerHTML=`<div class="card"><div class="ch">Admin — Tahun Pelajaran & Semester</div><div class="cb bar"><input id="th" value="${esc(S.config.tahun)}"><select id="sm"><option value="1" ${S.config.semester==1?'selected':''}>Semester 1 (Ganjil)</option><option value="2" ${S.config.semester==2?'selected':''}>Semester 2 (Genap)</option></select><button class="btn" id="scf">Simpan</button></div></div>
-  <div class="card"><div class="ch">Admin — Reset Password Pengguna</div><div class="cb tw"><table><tr><th>Nama</th><th>Username</th><th>Peran</th><th>Kelas Wali</th><th>Status</th><th></th></tr>${us.map(u=>`<tr><td>${esc(u.nama)}</td><td>${esc(u.username)}</td><td>${u.roles.join(', ')}</td><td>${u.kelas_wali.join(', ')}</td><td>${u.aktif?'Aktif':'<b>NONAKTIF</b>'}</td><td><button class="btn2" data-r="${esc(u.username)}">Reset ke password awal</button> <button class="btn2" data-a="${esc(u.username)}" data-v="${u.aktif?0:1}">${u.aktif?'Nonaktifkan':'Aktifkan'}</button></td></tr>`).join('')}</table></div></div>`;
+  <div class="card"><div class="ch">Admin — Reset Password Pengguna</div><div class="cb tw"><table><tr><th>Nama</th><th>Username</th><th>Peran</th><th>Kelas Wali</th><th>Status</th><th></th></tr>${us.map(u=>`<tr><td>${esc(u.nama)}</td><td>${esc(u.username)}</td><td>${u.roles.join(', ')}</td><td>${u.kelas_wali.join(', ')}</td><td>${u.aktif?'Aktif':'<b>NONAKTIF</b>'}</td><td><button class="btn2" data-r="${esc(u.username)}">Reset ke password awal</button></td></tr>`).join('')}</table></div></div>`;
   $('#scf').onclick=()=>run(async()=>{S.config=await api('config.save',{tahun:$('#th').value,semester:$('#sm').value});sessionStorage.setItem('sp',JSON.stringify(S));shell();nav('pengaturan')},'Disimpan');
-  $$('[data-a]').forEach(b=>b.onclick=()=>confirm((b.dataset.v==='1'?'Aktifkan ':'Nonaktifkan ')+b.dataset.a+'?')&&run(async()=>{await api('users.setAktif',{username:b.dataset.a,aktif:b.dataset.v==='1'});nav('pengaturan')},'Status akun diubah'));
   $$('[data-r]').forEach(b=>b.onclick=()=>confirm('Reset password '+b.dataset.r+'?')&&run(async()=>toast(await api('users.resetPassword',{username:b.dataset.r})))) };
 boot();
 <\/script></body></html>
