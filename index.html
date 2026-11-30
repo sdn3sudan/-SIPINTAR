@@ -639,9 +639,9 @@
           <div class="module-card">
             <div class="module-title-bar">
               <h2><i class="fa-solid fa-school"></i> Data Profil Sekolah &amp; Asesmen</h2>
-              <div class="action-btn-group"><button class="btn-act success" onclick="saveSchoolProfile()"><i class="fa-solid fa-floppy-disk"></i> Simpan Data Sekolah</button></div>
+              <div class="action-btn-group"><button class="btn-act success" id="btn-save-school" onclick="saveSchoolProfile()"><i class="fa-solid fa-floppy-disk"></i> Simpan Data Sekolah</button></div>
             </div>
-            <div class="info-box"><i class="fa-solid fa-circle-info"></i> Data ini diisi mandiri oleh masing-masing guru dan dipakai pada kop LJK serta laporan Anda. Data tersimpan atas nama akun Anda dan ikut tersinkron ke perangkat lain.</div>
+            <div class="info-box" id="sch-note"><i class="fa-solid fa-circle-info"></i> Data sekolah diisi oleh Admin dan otomatis tersinkron ke semua akun guru.</div>
             <form id="form-school-profile" onsubmit="return false">
               <div class="form-grid-2">
                 <div class="form-control-box"><label>Nama Sekolah</label><input type="text" id="sch-name" placeholder="Nama sekolah"></div>
@@ -1765,7 +1765,7 @@
       var all = getStudents(cls), vis = scope === 'islam' ? all.filter(isMuslim) : all;
       $('stat-siswa-count').innerText = vis.length;
       $('stat-siswa-label').innerText = scope === 'islam' ? 'Siswa Muslim' : 'Data Siswa';
-      var sp = dbGet('school:' + currentUser.nip, {}); $('stat-sekolah').innerText = sp.name ? 1 : 0;
+      var sp = schoolInfo(); $('stat-sekolah').innerText = sp.name ? 1 : 0;
 
       var complete = all.filter(function (s) { return s.name && s.nisn && s.gender && s.religion; }).length;
       var pSis = all.length ? Math.round(complete / all.length * 100) : 0;
@@ -1793,12 +1793,26 @@
        G. DATA SEKOLAH (per guru)
        ========================================================================== */
     var SCH_FIELDS = { name: 'sch-name', npsn: 'sch-npsn', street: 'sch-street', village: 'sch-village', district: 'sch-district', regency: 'sch-regency', province: 'sch-province', postal: 'sch-postal', headmaster: 'sch-headmaster', headNip: 'sch-head-nip', year: 'sch-year', semester: 'sch-semester' };
-    function loadSchoolForm() { var d = dbGet('school:' + currentUser.nip, {}); for (var k in SCH_FIELDS) $(SCH_FIELDS[k]).value = d[k] || ''; }
-    function saveSchoolProfile() {
-      var d = {}; for (var k in SCH_FIELDS) d[k] = $(SCH_FIELDS[k]).value.trim();
-      dbSet('school:' + currentUser.nip, d, 'lww'); toast('Data sekolah tersimpan.', 'ok'); updateDashboard();
+    // Data sekolah bersifat global: diisi Admin, tersinkron ke semua guru, hanya Admin yang dapat mengubah.
+    function schoolInfo() {
+      var g = dbGet('schoolcfg', null);
+      if (g && Object.keys(g).length) return g;
+      return dbGet('school:' + currentUser.nip, {});   // data lama per-akun dipakai sementara, sampai Admin menyimpan data sekolah
     }
-    function schoolInfo() { return dbGet('school:' + currentUser.nip, {}); }
+    function loadSchoolForm() {
+      var d = schoolInfo(), isAdm = !!(currentUser && currentUser.admin);
+      for (var k in SCH_FIELDS) { var el = $(SCH_FIELDS[k]); el.value = d[k] || ''; el.disabled = !isAdm; }
+      var b = $('btn-save-school'); if (b) b.style.display = isAdm ? '' : 'none';
+      var n = $('sch-note');
+      if (n) n.innerHTML = isAdm
+        ? '<i class="fa-solid fa-circle-info"></i> Data sekolah diisi oleh Admin. Setelah disimpan, data otomatis tersinkron ke semua akun guru dan dipakai pada kop LJK serta laporan. Guru tidak dapat mengubahnya.'
+        : '<i class="fa-solid fa-lock"></i> Data sekolah diisi dan dikunci oleh Admin, sehingga tidak dapat diubah di akun guru. Data otomatis tersinkron dari Admin.';
+    }
+    function saveSchoolProfile() {
+      if (!currentUser || !currentUser.admin) { toast('Data sekolah hanya dapat diubah oleh Admin.', 'err'); return; }
+      var d = {}; for (var k in SCH_FIELDS) d[k] = $(SCH_FIELDS[k]).value.trim();
+      dbSet('schoolcfg', d, 'lww'); toast('Data sekolah tersimpan dan akan tersinkron ke semua guru.', 'ok'); updateDashboard();
+    }
 
     /* ==========================================================================
        H. DATA SISWA
