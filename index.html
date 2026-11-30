@@ -706,7 +706,7 @@
                   <th style="width:45px;">No</th><th>Nama Siswa</th><th style="width:110px;">NISN</th><th style="width:110px;">NIS</th>
                   <th style="text-align:center;">Benar PG</th><th style="text-align:center;">Salah PG</th><th style="text-align:center;">Kosong</th>
                   <th style="text-align:center;">Nilai PG</th><th style="text-align:center;">Nilai Isian</th><th style="text-align:center;">Nilai Essay</th>
-                  <th style="text-align:center;color:var(--gold-light);">Nilai Akhir</th><th>Waktu</th>
+                  <th style="text-align:center;color:var(--gold-light);">Nilai Akhir</th><th>Waktu</th><th style="text-align:center;width:96px;">Pratinjau</th>
                 </tr></thead>
                 <tbody id="tbody-grades"></tbody>
               </table>
@@ -1905,8 +1905,43 @@
       $('tbody-grades').innerHTML = list.map(function (s, i) {
         var r = g[s.nisn] || { correct: 0, wrong: 0, empty: q, pgScore: 0, isianScore: 0, essayScore: 0, finalScore: 0, time: '' };
         function inp(f, mx) { return '<td style="text-align:center;"><input type="number" min="0" max="' + mx + '" value="' + (r[f] || 0) + '"' + (isReadOnly() ? ' disabled' : '') + ' onchange="updateRowGrade(\'' + s.nisn + '\',\'' + f + '\',this.value)"></td>'; }
-        return '<tr><td>' + (i + 1) + '</td><td style="font-weight:600;color:#fff;">' + esc(s.name) + '</td><td><code>' + s.nisn + '</code></td><td>' + esc(formatNis(s.nis) || '—') + '</td>' + inp('correct', 40) + inp('wrong', 40) + inp('empty', 40) + '<td style="text-align:center;font-weight:700;" id="pg-' + s.nisn + '">' + (r.pgScore || 0) + '</td>' + inp('isianScore', 100) + inp('essayScore', 100) + '<td style="text-align:center;font-weight:800;color:var(--gold-light);" id="fin-' + s.nisn + '">' + (r.finalScore || 0) + '</td><td style="font-size:.74rem;">' + esc(r.time || '-') + '</td></tr>';
-      }).join('') || '<tr><td colspan="12" style="text-align:center;padding:24px;">Belum ada siswa. Data siswa diisi oleh Wali Kelas.</td></tr>';
+        return '<tr><td>' + (i + 1) + '</td><td style="font-weight:600;color:#fff;">' + esc(s.name) + '</td><td><code>' + s.nisn + '</code></td><td>' + esc(formatNis(s.nis) || '—') + '</td>' + inp('correct', 40) + inp('wrong', 40) + inp('empty', 40) + '<td style="text-align:center;font-weight:700;" id="pg-' + s.nisn + '">' + (r.pgScore || 0) + '</td>' + inp('isianScore', 100) + inp('essayScore', 100) + '<td style="text-align:center;font-weight:800;color:var(--gold-light);" id="fin-' + s.nisn + '">' + (r.finalScore || 0) + '</td><td style="font-size:.74rem;">' + esc(r.time || '-') + '</td>' + previewCell(r, s.nisn) + '</tr>';
+      }).join('') || '<tr><td colspan="13" style="text-align:center;padding:24px;">Belum ada siswa. Data siswa diisi oleh Wali Kelas.</td></tr>';
+    }
+    function previewCell(r, nisn) {
+      var has = r && r.answers && r.answers.length;
+      return '<td style="text-align:center;">' + (has ? '<button class="btn-act" style="padding:4px 10px;font-size:.74rem;" onclick="openPreview(\'' + nisn + '\')"><i class="fa-solid fa-eye"></i> Lihat</button>' : '<span style="font-size:.72rem;opacity:.6;">Belum scan</span>') + '</td>';
+    }
+    function closePreview() { var o = $('prev-overlay'); if (o) o.remove(); document.removeEventListener('keydown', previewEsc); }
+    function previewEsc(e) { if (e.key === 'Escape') closePreview(); }
+    function openPreview(nisn) {
+      var cls = activeClass, subj = activeSubject, sj = subjectByCode(subj), g = getGrades(cls, subj), r = g[nisn];
+      var stu = studentsForSubject(cls, subj).filter(function (s) { return s.nisn === nisn; })[0];
+      if (!r || !r.answers) { toast('Belum ada hasil scan untuk siswa ini.', 'err'); return; }
+      var key = getKey(cls, subj), ka = key && key.a ? key.a : [], q = r.answers.length, hasKey = ka.length > 0;
+      var okN = 0, bad = [], emp = [], chips = '', i;
+      for (i = 0; i < q; i++) {
+        var a = r.answers.charAt(i), k = ka[i] || '', cl;
+        if (a === '-') { cl = 'empty'; emp.push(i + 1); }
+        else if (!hasKey) cl = 'empty';
+        else if (a === k) { cl = 'ok'; okN++; }
+        else { cl = 'bad'; bad.push({ n: i + 1, a: a, k: k }); }
+        chips += '<div class="ans-chip ' + cl + '" style="cursor:default;text-align:center;" title="No. ' + (i + 1) + ': dijawab ' + esc(a === '-' ? 'kosong' : a) + (k ? ', kunci ' + esc(k) : '') + '"><div style="font-size:.6rem;opacity:.8;">' + (i + 1) + '</div>' + (a === '-' ? '–' : esc(a)) + '</div>';
+      }
+      var badRows = bad.map(function (b) { return '<tr><td style="text-align:center;">' + b.n + '</td><td style="text-align:center;color:#ff8a95;font-weight:700;">' + (b.a === '*' ? '* (ganda/tidak jelas)' : esc(b.a)) + '</td><td style="text-align:center;color:#7dffb0;font-weight:700;">' + esc(b.k || '-') + '</td></tr>'; }).join('');
+      var box = function (v, l, c) { return '<div style="flex:1;min-width:80px;border:1px solid ' + c + ';border-radius:10px;padding:8px;text-align:center;"><div style="font-size:1.2rem;font-weight:800;color:' + c + ';">' + v + '</div><div style="font-size:.7rem;">' + l + '</div></div>'; };
+      var html = '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px;"><div><div style="font-size:1.05rem;font-weight:800;">' + esc(stu ? stu.name : nisn) + '</div><div style="font-size:.78rem;opacity:.85;">' + esc(sj ? sj.name : subj) + ' — Kelas ' + esc(cls) + ' · NISN ' + esc(nisn) + (r.time ? ' · Scan: ' + esc(r.time) : '') + '</div></div><button class="btn-act" onclick="closePreview()" style="padding:4px 12px;">Tutup</button></div>'
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' + box(r.finalScore || 0, 'Nilai Akhir', '#ffd666') + box(r.pgScore || 0, 'Nilai PG', '#8fb8ff') + box(r.correct || 0, 'Benar', '#7dffb0') + box(r.wrong || 0, 'Salah', '#ff8a95') + box(r.empty || 0, 'Kosong', '#ffc46b') + '</div>'
+        + (hasKey ? '' : '<div class="info-box" style="margin-bottom:10px;"><i class="fa-solid fa-triangle-exclamation"></i> Kunci jawaban mapel ini belum diisi, jadi benar/salah tidak bisa ditandai.</div>')
+        + '<div style="font-size:.78rem;margin-bottom:6px;">Jawaban hasil scan (<span style="color:#7dffb0;">hijau benar</span>, <span style="color:#ff8a95;">merah salah</span>, <span style="color:#ffc46b;">kuning kosong</span>):</div>'
+        + '<div class="ans-grid" style="max-height:none;">' + chips + '</div>'
+        + (hasKey ? ('<div style="font-weight:700;margin:6px 0;">Jawaban yang salah (' + bad.length + ' soal)</div>' + (bad.length ? '<div class="table-responsive"><table class="custom-table" style="min-width:300px;"><thead><tr><th style="text-align:center;">No. Soal</th><th style="text-align:center;">Jawaban Siswa</th><th style="text-align:center;">Kunci</th></tr></thead><tbody>' + badRows + '</tbody></table></div>' : '<div style="font-size:.85rem;">Semua jawaban benar atau dikosongkan.</div>') + (emp.length ? '<div style="font-size:.8rem;margin-top:8px;"><b>Tidak dijawab:</b> no. ' + emp.join(', ') + '</div>' : '')) : '');
+      closePreview();
+      var o = document.createElement('div'); o.id = 'prev-overlay';
+      o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px;';
+      o.onclick = function (e) { if (e.target === o) closePreview(); };
+      o.innerHTML = '<div style="background:linear-gradient(160deg,#0A1F6B,#07164d);border:1px solid var(--glass-border);border-radius:16px;color:#fff;width:100%;max-width:760px;max-height:90vh;overflow:auto;padding:16px;">' + html + '</div>';
+      document.body.appendChild(o); document.addEventListener('keydown', previewEsc);
     }
     function updateRowGrade(nisn, field, value) {
       if (isReadOnly()) return;
