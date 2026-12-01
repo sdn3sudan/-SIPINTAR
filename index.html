@@ -927,7 +927,7 @@
           </div>
           <div class="module-card">
             <div class="module-title-bar"><h2><i class="fa-solid fa-table-list"></i> Ringkasan Pembagian Kelas</h2></div>
-            <div class="table-responsive"><table class="custom-table" style="min-width:760px;"><thead><tr><th>Nama Guru</th><th>Wali Kelas</th><th>Guru PAI</th><th>B. Inggris</th><th>Koding/KKA</th></tr></thead><tbody id="kg-summary"></tbody></table></div>
+            <div class="table-responsive"><table class="custom-table" style="min-width:760px;"><thead><tr><th>Nama Guru</th><th>Wali Kelas</th><th>Guru PAI</th><th>B. Inggris</th><th>Koding/KKA</th><th>BTA</th></tr></thead><tbody id="kg-summary"></tbody></table></div>
           </div>
         </section>
 
@@ -1383,7 +1383,7 @@
     function classRange(a, b) { return ALL_CLASSES.filter(function (c) { return +c[0] >= a && +c[0] <= b; }); }
 
     // homeroom: kelas yang diampu sebagai guru kelas; pai: guru PAI (semua kelas); english/coding: kelas khusus mapel
-    function U(name, type, nip, o) { o = o || {}; return { name: name, type: type, nip: nip, admin: !!o.admin, head: !!o.head, homeroom: o.h || [], pai: !!o.pai, english: o.en || [], coding: o.cd || [] }; }
+    function U(name, type, nip, o) { o = o || {}; return { name: name, type: type, nip: nip, admin: !!o.admin, head: !!o.head, homeroom: o.h || [], pai: !!o.pai, english: o.en || [], coding: o.cd || [], bta: o.bt || [] }; }
     var USERS = [
       U('Admin Sekolah', 'Admin', 'admin', { admin: true }),
       U('Patmasari, S.Pd', 'NIP', '196801042007012026', { head: true }),
@@ -1429,9 +1429,10 @@
     var PAI_SUBJECT = { code: 'PAI', name: 'Pendidikan Agama Islam', short: 'PAI' };
     var ENGLISH_SUBJECT = { code: 'Inggris', name: 'Bahasa Inggris', short: 'B.Ingg' };
     var CODING_SUBJECT = { code: 'Koding', name: 'Koding / KKA', short: 'Koding' };
+    var BTA_SUBJECT = { code: 'BTA', name: "Baca Tulis Al-Qur'an", short: 'BTA' };
 
     function subjectByCode(c) {
-      var all = HOMEROOM_SUBJECTS.concat([PAI_SUBJECT, ENGLISH_SUBJECT, CODING_SUBJECT]);
+      var all = HOMEROOM_SUBJECTS.concat([PAI_SUBJECT, ENGLISH_SUBJECT, CODING_SUBJECT, BTA_SUBJECT]);
       for (var i = 0; i < all.length; i++) if (all[i].code === c) return all[i];
       return { code: c, name: c, short: c };
     }
@@ -1441,8 +1442,10 @@
     function allowedClasses(u) {
       if (u.admin || u.head) return ALL_CLASSES.slice();
       var pc = paiList(u);
-      return ALL_CLASSES.filter(function (c) { return u.homeroom.indexOf(c) >= 0 || u.english.indexOf(c) >= 0 || u.coding.indexOf(c) >= 0 || pc.indexOf(c) >= 0; });
+      return ALL_CLASSES.filter(function (c) { return u.homeroom.indexOf(c) >= 0 || u.english.indexOf(c) >= 0 || u.coding.indexOf(c) >= 0 || u.bta.indexOf(c) >= 0 || pc.indexOf(c) >= 0; });
     }
+    // BTA aktif di sebuah kelas bila Admin menunjuk minimal satu guru BTA untuk kelas itu
+    function btaActive(cls) { return USERS.some(function (o) { return !o.admin && !o.head && o.bta.indexOf(cls) >= 0; }); }
     function getSubjectsFor(u, cls) {
       var out = [], g = +cls[0];
       var all = u.admin || u.head;
@@ -1450,11 +1453,12 @@
       if ((u.pai && paiList(u).indexOf(cls) >= 0) || all) out.push(PAI_SUBJECT);
       if (u.english.indexOf(cls) >= 0 || (all && g >= 4)) out.push(ENGLISH_SUBJECT);
       if (u.coding.indexOf(cls) >= 0 || (all && g >= 5)) out.push(CODING_SUBJECT);
+      if (u.bta.indexOf(cls) >= 0 || (all && btaActive(cls))) out.push(BTA_SUBJECT);
       return out.filter(function (x) { return subjectEnabled(cls, x.code); });
     }
     // Pengaturan mapel per kelas oleh admin (kunci cloud 'subjconf'). Tanpa pengaturan = semua mapel aktif (bawaan).
     var SUBJECT_CONF = {};
-    function allSubjectList() { return HOMEROOM_SUBJECTS.concat([PAI_SUBJECT, ENGLISH_SUBJECT, CODING_SUBJECT]); }
+    function allSubjectList() { return HOMEROOM_SUBJECTS.concat([PAI_SUBJECT, ENGLISH_SUBJECT, CODING_SUBJECT, BTA_SUBJECT]); }
     function subjectEnabled(cls, code) { var c = SUBJECT_CONF[cls]; return !c || c.indexOf(code) >= 0; }
     function homeroomSubjectsFor(cls) { return HOMEROOM_SUBJECTS.filter(function (m) { return subjectEnabled(cls, m.code); }); }
     // Kepala sekolah: hanya melihat (tidak boleh mengubah nilai, kunci, siswa)
@@ -1464,7 +1468,7 @@
     function studentScope(cls) {
       var u = currentUser;
       if (u.admin || u.head || isHomeroom(u, cls) || u.english.indexOf(cls) >= 0 || u.coding.indexOf(cls) >= 0) return 'all';
-      return u.pai ? 'islam' : 'all';
+      return (u.pai || (u.bta && u.bta.length)) ? 'islam' : 'all';
     }
     function isMuslim(s) { return String(s.religion || '').toLowerCase() === 'islam'; }
     function roleText(u, cls) {
@@ -1475,6 +1479,7 @@
       if (u.pai) r.push('Guru PAI');
       if (u.english.length) r.push('Guru B. Inggris');
       if (u.coding.length) r.push('Guru Koding/KKA');
+      if (u.bta.length) r.push('Guru BTA');
       return r.join(' • ');
     }
 
@@ -1569,7 +1574,7 @@
     // Akses data terstruktur
     function getStudents(cls) { return dbGet('students:' + cls, []); }
     function saveStudents(cls, arr) { dbSet('students:' + cls, arr, 'lww'); if (window.scheduleSipandaSync) scheduleSipandaSync(cls); }
-    function studentsForSubject(cls, code) { var all = getStudents(cls); return code === 'PAI' ? all.filter(isMuslim) : all; }
+    function studentsForSubject(cls, code) { var all = getStudents(cls); return (code === 'PAI' || code === 'BTA') ? all.filter(isMuslim) : all; }
     function gKey(c, s) { return 'grades:' + c + ':' + s; }
     function getGrades(c, s) { var m = dbGet(gKey(c, s), {}), o = {}; for (var n in m) if (!m[n].deleted) o[n] = m[n]; return o; }
     function putGrade(c, s, nisn, rec) { if (isReadOnly()) return; var m = dbGet(gKey(c, s), {}); rec.ts = Date.now(); m[nisn] = rec; dbSet(gKey(c, s), m, 'map'); }
@@ -1915,7 +1920,7 @@
       var cls = activeClass, subj = activeSubject, sj = subjectByCode(subj);
       $('daftar-nilai-title').innerText = 'Daftar Nilai ' + sj.name + ' — Kelas ' + cls;
       var list = studentsForSubject(cls, subj), g = getGrades(cls, subj), q = getQ(cls, subj);
-      $('nilai-banner').innerHTML = subj === 'PAI' ? '<div class="info-box"><i class="fa-solid fa-link"></i> Siswa diambil otomatis dari data Wali Kelas ' + cls + ', hanya yang beragama Islam (' + list.length + ' siswa).</div>' : (!canEditStudents(cls) ? '<div class="info-box"><i class="fa-solid fa-link"></i> Siswa diambil otomatis dari data Wali Kelas ' + cls + '.</div>' : '');
+      $('nilai-banner').innerHTML = (subj === 'PAI' || subj === 'BTA') ? '<div class="info-box"><i class="fa-solid fa-link"></i> Siswa diambil otomatis dari data Wali Kelas ' + cls + ', hanya yang beragama Islam (' + list.length + ' siswa).</div>' : (!canEditStudents(cls) ? '<div class="info-box"><i class="fa-solid fa-link"></i> Siswa diambil otomatis dari data Wali Kelas ' + cls + '.</div>' : '');
       $('tbody-grades').innerHTML = list.map(function (s, i) {
         var r = g[s.nisn] || { correct: 0, wrong: 0, empty: q, pgScore: 0, isianScore: 0, essayScore: 0, finalScore: 0, time: '' };
         function inp(f, mx) { return '<td style="text-align:center;"><input type="number" min="0" max="' + mx + '" value="' + (r[f] || 0) + '"' + (isReadOnly() ? ' disabled' : '') + ' onchange="updateRowGrade(\'' + s.nisn + '\',\'' + f + '\',this.value)"></td>'; }
@@ -2920,7 +2925,7 @@
     /* ==========================================================================
        R. KELOLA GURU (admin): pembagian kelas guru, disimpan di cloud (kunci 'userconf')
        ========================================================================== */
-    var BASE_USERS = {}; USERS.forEach(function (u) { BASE_USERS[u.nip] = { h: u.homeroom.slice(), pai: u.pai, pc: [], en: u.english.slice(), cd: u.coding.slice() }; });
+    var BASE_USERS = {}; USERS.forEach(function (u) { BASE_USERS[u.nip] = { h: u.homeroom.slice(), pai: u.pai, pc: [], en: u.english.slice(), cd: u.coding.slice(), bt: u.bta.slice() }; });
     var userConfSig = '', userConfFetchedAt = 0;
     function applyUserConf() {
       var conf = dbGet('userconf', {}) || {}, sc = dbGet('subjconf', {}) || {}, sig = JSON.stringify([conf, sc]);
@@ -2931,7 +2936,7 @@
         var b = BASE_USERS[u.nip], c = conf[u.nip] || null;
         if (u.head) return;
         var x = c || b;
-        u.homeroom = (x.h || []).slice(); u.pai = !!x.pai; u.paiCls = (x.pc || []).slice(); u.english = (x.en || []).slice(); u.coding = (x.cd || []).slice();
+        u.homeroom = (x.h || []).slice(); u.pai = !!x.pai; u.paiCls = (x.pc || []).slice(); u.english = (x.en || []).slice(); u.coding = (x.cd || []).slice(); u.bta = (x.bt || []).slice();
       });
       return true;
     }
@@ -3013,7 +3018,8 @@
         '<label class="kg-chk" style="max-width:260px;justify-content:flex-start;margin-bottom:8px;"><input type="checkbox" id="kg-pai"' + (u.pai ? ' checked' : '') + ' onchange="kgPaiToggle()"> Guru PAI</label>' +
         '<div id="kg-pai-box">' + kgTools('pc') + kgGrid('pc', pcs, !u.pai) + '<small style="display:block;margin-top:6px;color:var(--text-sub);">Centang hanya kelas yang diajar. Jika semua kelas dicentang, guru ini memegang PAI di semua kelas.</small></div></div>' +
         '<div class="kg-sec"><h4>Guru Bahasa Inggris</h4>' + kgTools('en') + kgGrid('en', u.english, false) + '</div>' +
-        '<div class="kg-sec"><h4>Guru Koding / KKA</h4>' + kgTools('cd') + kgGrid('cd', u.coding, false) + '</div>';
+        '<div class="kg-sec"><h4>Guru Koding / KKA</h4>' + kgTools('cd') + kgGrid('cd', u.coding, false) + '</div>' +
+        '<div class="kg-sec"><h4>Guru Baca Tulis Al-Qur\'an (BTA) — hanya siswa beragama Islam</h4>' + kgTools('bt') + kgGrid('bt', u.bta, false) + '<small style="display:block;margin-top:6px;color:var(--text-sub);">Centang kelas yang diajar. Mapel BTA otomatis aktif di kelas tersebut dan tersinkron ke SIPANDA.</small></div>';
     }
     function kgPaiToggle() {
       var on = $('kg-pai').checked;
@@ -3023,15 +3029,15 @@
     function kgSave() {
       if (!currentUser || !currentUser.admin) { toast('Khusus admin.', 'err'); return; }
       var nip = $('kg-user').value, u = USER_MAP[nip]; if (!u) return;
-      var h = kgRead('h'), en = kgRead('en'), cd = kgRead('cd'), pai = $('kg-pai').checked, pc = pai ? kgRead('pc') : [];
+      var h = kgRead('h'), en = kgRead('en'), cd = kgRead('cd'), bt = kgRead('bt'), pai = $('kg-pai').checked, pc = pai ? kgRead('pc') : [];
       if (pai && !pc.length) { toast('Pilih minimal satu kelas untuk Guru PAI, atau matikan centang Guru PAI.', 'err'); return; }
       if (pc.length === ALL_CLASSES.length) pc = [];
-      if (!h.length && !pai && !en.length && !cd.length && !confirm(u.name + ' tidak memegang kelas apa pun sehingga tidak bisa login. Lanjutkan?')) return;
+      if (!h.length && !pai && !en.length && !cd.length && !bt.length && !confirm(u.name + ' tidak memegang kelas apa pun sehingga tidak bisa login. Lanjutkan?')) return;
       var dup = [];
       h.forEach(function (c) { USERS.forEach(function (o) { if (o.nip !== nip && o.homeroom.indexOf(c) >= 0) dup.push(c + ' (' + o.name + ')'); }); });
       if (dup.length && !confirm('Kelas berikut sudah memiliki wali kelas lain:\n' + dup.join('\n') + '\n\nTetap simpan?')) return;
       var conf = JSON.parse(JSON.stringify(dbGet('userconf', {}) || {}));
-      conf[nip] = { h: h, pai: pai, pc: pc, en: en, cd: cd };
+      conf[nip] = { h: h, pai: pai, pc: pc, en: en, cd: cd, bt: bt };
       dbSet('userconf', conf, 'lww'); userConfSig = ''; applyUserConf();
       kgLoad(); kgSummary(); toast('Pengaturan ' + u.name + ' disimpan.', 'ok');
       kgPushSipanda([nip], false);
@@ -3051,7 +3057,7 @@
       if (!currentUser || !currentUser.admin) return;
       if (!ssoReady()) { var m0 = 'Belum tersinkron ke SIPANDA: login ulang sebagai admin (masukkan password) lalu klik "Sinkronkan Semua ke SIPANDA".'; if (st) st.textContent = m0; toast(m0, 'err'); return; }
       var entries = USERS.filter(function (u) { return !u.admin && !u.head && (!nips || nips.indexOf(u.nip) >= 0); }).map(function (u) {
-        return { username: u.nip, nama: u.name, wali: u.homeroom, pai: !!u.pai, paiKelas: u.pai && u.paiCls && u.paiCls.length ? u.paiCls : [], inggris: u.english, kka: u.coding };
+        return { username: u.nip, nama: u.name, wali: u.homeroom, pai: !!u.pai, paiKelas: u.pai && u.paiCls && u.paiCls.length ? u.paiCls : [], inggris: u.english, kka: u.coding, bta: u.bta };
       });
       if (st) st.textContent = 'Menyinkronkan ke SIPANDA…';
       try {
@@ -3068,7 +3074,7 @@
       var conf = dbGet('userconf', {}) || {};
       $('kg-summary').innerHTML = USERS.filter(function (u) { return !u.admin && !u.head; }).map(function (u) {
         var pt = u.pai ? (u.paiCls && u.paiCls.length ? u.paiCls.join(', ') : 'Semua kelas') : '—';
-        return '<tr><td>' + esc(u.name) + (conf[u.nip] ? '<span class="kg-badge">diatur admin</span>' : '') + '</td><td>' + esc(kgClassText(u.homeroom)) + '</td><td>' + esc(pt) + '</td><td>' + esc(kgClassText(u.english)) + '</td><td>' + esc(kgClassText(u.coding)) + '</td></tr>';
+        return '<tr><td>' + esc(u.name) + (conf[u.nip] ? '<span class="kg-badge">diatur admin</span>' : '') + '</td><td>' + esc(kgClassText(u.homeroom)) + '</td><td>' + esc(pt) + '</td><td>' + esc(kgClassText(u.english)) + '</td><td>' + esc(kgClassText(u.coding)) + '</td><td>' + esc(kgClassText(u.bta)) + '</td></tr>';
       }).join('');
     }
 
@@ -3354,8 +3360,8 @@ function toast(m,bad){const t=document.createElement('div');t.className='toast'+
 async function run(fn,ok){try{await fn();if(ok){toast(ok);DIRTY=false}}catch(e){toast(e.message,1)}}
 const has=c=>S.caps.includes(c),full=()=>has('admin')||has('wali')||has('kepsek'),ro=()=>has('kepsek');
 /* Mapel per kelas: mengikuti pengaturan admin di SIPENA (SUBJECT_CONF), dibaca langsung dari halaman induk */
-const KM={Pancasila:'PANCASILA',Indonesia:'BINDO',Matematika:'MTK',IPAS:'IPAS',Seni:'SENIRUPA',Mulok:'BANJAR',PJOK:'PJOK',PAI:'PAB',Inggris:'BING',Koding:'KKA'},
-KN=[['PAB',/agama|budi pekerti|^pai$/i],['PANCASILA',/pancasila/i],['BINDO',/indonesia/i],['MTK',/matematika/i],['IPAS',/ipas|alam dan sosial/i],['SENIRUPA',/seni/i],['PJOK',/pjok|jasmani/i],['BING',/inggris/i],['BANJAR',/banjar|muatan lokal|mulok/i],['KKA',/koding|kka/i]],
+const KM={Pancasila:'PANCASILA',Indonesia:'BINDO',Matematika:'MTK',IPAS:'IPAS',Seni:'SENIRUPA',Mulok:'BANJAR',PJOK:'PJOK',PAI:'PAB',Inggris:'BING',Koding:'KKA',BTA:'BTA'},
+KN=[['PAB',/agama|budi pekerti|^pai$/i],['PANCASILA',/pancasila/i],['BINDO',/indonesia/i],['MTK',/matematika/i],['IPAS',/ipas|alam dan sosial/i],['SENIRUPA',/seni/i],['PJOK',/pjok|jasmani/i],['BING',/inggris/i],['BANJAR',/banjar|muatan lokal|mulok/i],['KKA',/koding|kka/i],['BTA',/al-?qur|baca tulis|^bta$/i]],
 mapelCfg=k=>{try{const c=window.parent!==window&&window.parent.SUBJECT_CONF;return c&&c[k||(S&&S.kelas)]||null}catch(e){return null}},
 mapelOn=(kode,k)=>{const c=mapelCfg(k);return!c||c.some(x=>KM[x]===kode)},
 kodeByNama=n=>{const r=KN.find(x=>x[1].test(String(n||'')));return r?r[0]:''},
@@ -3421,7 +3427,7 @@ function shell(){
   tick();clearInterval(window._clk);window._clk=setInterval(tick,1000);
   const sw=$('#swk');if(sw)sw.onchange=()=>run(async()=>{Object.assign(S,await api('setKelas',{kelas:sw.value}));sessionStorage.setItem('sp',JSON.stringify(S));shell()});
   nav('dashboard');setTimeout(()=>['siswa.list','nilai.list'].forEach(a=>api(a).catch(()=>{})),400)}
-function roleText(){return has('admin')?'Administrator':has('kepsek')?'Kepala Sekolah':[has('wali')&&'Wali Kelas',has('pai')&&'Guru PAI',has('inggris')&&'Guru B. Inggris',has('kka')&&'Guru Koding/KKA'].filter(Boolean).join(' + ')}
+function roleText(){return has('admin')?'Administrator':has('kepsek')?'Kepala Sekolah':[has('wali')&&'Wali Kelas',has('pai')&&'Guru PAI',has('inggris')&&'Guru B. Inggris',has('kka')&&'Guru Koding/KKA',has('bta')&&'Guru BTA'].filter(Boolean).join(' + ')}
 const MC={dashboard:'#FFD27A',sekolah:'#7DD3FC',siswa:'#86EFAC',tp:'#FDBA74',nilai:'#F9A8D4',absensi:'#A5B4FC',ekskul:'#5EEAD4',koku:'#FCD34D',leger:'#C4B5FD',rapor:'#FCA5A5',reset:'#FDA4AF',pengaturan:'#E5E7EB'},
 MD={sekolah:'Identitas dan alamat sekolah untuk kop serta tanda tangan rapor',siswa:'Kelola data peserta didik: input manual atau unggah Excel',tp:'TP dipakai bersama satu jenjang kelas: cukup diisi satu guru, guru lain otomatis melihat dan bisa mengedit',nilai:'Input nilai akhir per mata pelajaran, tersimpan otomatis',absensi:'Rekap ketidakhadiran, catatan wali kelas, dan kenaikan kelas',ekskul:'Penilaian kegiatan ekstrakurikuler setiap siswa',koku:'Kegiatan kokurikuler dan dimensi Profil Lulusan',leger:'Rekap nilai seluruh mata pelajaran, jumlah, rata-rata, dan peringkat',rapor:'Pratinjau dan cetak laporan hasil belajar per siswa atau satu kelas',reset:'Hapus data per modul dengan cadangan otomatis',pengaturan:'Ganti password dan sambungkan spreadsheet pribadi'},
 MG={dashboard:0,sekolah:0,siswa:0,tp:1,nilai:1,absensi:1,ekskul:1,koku:1,leger:2,rapor:2,reset:3,pengaturan:3},GL=['Utama','Penilaian','Laporan','Sistem'];
