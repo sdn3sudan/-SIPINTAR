@@ -694,12 +694,14 @@
             <div class="module-title-bar">
               <h2><i class="fa-solid fa-chart-column"></i> <span id="daftar-nilai-title">Daftar Nilai</span></h2>
               <div class="action-btn-group">
-                <button class="btn-act primary" onclick="triggerDirectScanForCurrentSubject()"><i class="fa-solid fa-camera"></i> Scan LJK Mapel Ini</button>
+                <button class="btn-act primary" id="btn-scan-subj" onclick="triggerDirectScanForCurrentSubject()"><i class="fa-solid fa-camera"></i> Scan LJK Mapel Ini</button>
                 <button class="btn-act success" onclick="saveCurrentSubjectGrades()"><i class="fa-solid fa-cloud-arrow-up"></i> Sinkronkan</button>
+                <button class="btn-act glass" id="btn-share-wali" onclick="shareToWali()" title="Kirim nilai hasil scan mapel ini ke Wali Kelas" style="display:none;"><i class="fa-solid fa-paper-plane"></i> Kirim ke Wali Kelas</button>
               </div>
             </div>
             <div class="sub-tabs-header" id="subject-tabs-container"></div>
             <div id="nilai-banner"></div>
+            <div id="nilai-share-status" style="font-size:.76rem;margin:4px 0 8px;opacity:.85;"></div>
             <div class="table-responsive">
               <table class="custom-table" style="min-width:880px;">
                 <thead><tr>
@@ -988,7 +990,10 @@
               </ol>
             </div>
             <textarea id="gas-code-view" class="gas-code" readonly spellcheck="false"></textarea>
-            \1Code.gs TIDAK lagi disimpan di file ini demi keamanan. Gunakan Code.gs v4 dari berkas terpisah (jangan diunggah ke GitHub).\n\2
+            <script type="text/plain" id="gas-code">
+Code.gs tidak lagi disimpan di halaman ini demi keamanan.
+Gunakan berkas Code_SIPINTAR.gs (jangan diunggah ke GitHub) dan tempel di editor Apps Script.
+</script>
           </div>
         </section>
 
@@ -1577,7 +1582,7 @@
     function studentsForSubject(cls, code) { var all = getStudents(cls); return (code === 'PAI' || code === 'BTA') ? all.filter(isMuslim) : all; }
     function gKey(c, s) { return 'grades:' + c + ':' + s; }
     function getGrades(c, s) { var m = dbGet(gKey(c, s), {}), o = {}; for (var n in m) if (!m[n].deleted) o[n] = m[n]; return o; }
-    function putGrade(c, s, nisn, rec) { if (isReadOnly()) return; var m = dbGet(gKey(c, s), {}); rec.ts = Date.now(); m[nisn] = rec; dbSet(gKey(c, s), m, 'map'); }
+    function putGrade(c, s, nisn, rec) { if (isReadOnly() || isReceived(c, s)) return; var m = dbGet(gKey(c, s), {}); rec.ts = Date.now(); m[nisn] = rec; dbSet(gKey(c, s), m, 'map'); }
     function clearGrades(c, s) { if (isReadOnly()) return; var m = dbGet(gKey(c, s), {}), ts = Date.now(); for (var n in m) m[n] = { deleted: true, ts: ts }; dbSet(gKey(c, s), m, 'map'); }
     function getKey(c, s) { return dbGet('keys:' + c + ':' + s, null); }
     function getQ(c, s) { var k = getKey(c, s); return k && k.q ? k.q : 40; }
@@ -1700,19 +1705,19 @@
     }
     function switchActiveClass(c) {
       activeClass = c; var s = lsGet('session', {}); s.cls = c; lsSet('session', s);
-      var subs = getSubjectsFor(currentUser, c); if (!subs.some(function (x) { return x.code === activeSubject; })) activeSubject = subs.length ? subs[0].code : '';
+      var subs = getViewSubjectsFor(currentUser, c); if (!subs.some(function (x) { return x.code === activeSubject; })) activeSubject = subs.length ? subs[0].code : '';
       resetCurrentScan(); refreshAll();
     }
     function refreshAll() {
-      var _subs = getSubjectsFor(currentUser, activeClass); if (!_subs.some(function (x) { return x.code === activeSubject; })) activeSubject = _subs.length ? _subs[0].code : '';
+      var _subs = getViewSubjectsFor(currentUser, activeClass); if (!_subs.some(function (x) { return x.code === activeSubject; })) activeSubject = _subs.length ? _subs[0].code : '';
       $('header-user-role').innerText = roleText(currentUser, activeClass) + ' • ' + activeClass;
       $('stat-kelas-label').innerText = activeClass;
       buildSubjectUI(); renderStudents(); renderGrades(); renderRecapScopes(); renderRecapTable(); fillScanSelects(); loadKeyForm(); onPrintSubjectChange(); updateDashboard();
     }
     function subjectOptionsHtml(selected) { return getSubjectsFor(currentUser, activeClass).map(function (s) { return '<option value="' + s.code + '"' + (s.code === selected ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join(''); }
     function buildSubjectUI() {
-      var subs = getSubjectsFor(currentUser, activeClass);
-      $('subject-tabs-container').innerHTML = subs.map(function (s) { return '<button class="sub-tab-btn' + (s.code === activeSubject ? ' active' : '') + '" onclick="switchSubjectTab(\'' + s.code + '\')">' + esc(s.name) + '</button>'; }).join('');
+      var subs = getSubjectsFor(currentUser, activeClass), view = getViewSubjectsFor(currentUser, activeClass);
+      $('subject-tabs-container').innerHTML = view.map(function (s) { return '<button class="sub-tab-btn' + (s.code === activeSubject ? ' active' : '') + '" onclick="switchSubjectTab(\'' + s.code + '\')">' + esc(s.name) + (s.received ? ' <small>(dari Guru)</small>' : '') + '</button>'; }).join('');
       var ks = $('key-subject-select'), ps = $('print-ljk-subject'), kv = ks.value, pv = ps.value;
       ks.innerHTML = subjectOptionsHtml(kv || activeSubject); ps.innerHTML = subjectOptionsHtml(pv || activeSubject);
       $('key-class-label').innerText = activeClass; $('stat-nilai-count').innerText = subs.length;
@@ -1918,12 +1923,12 @@
     function switchSubjectTab(code) { activeSubject = code; buildSubjectUI(); renderGrades(); updateDashboard(); }
     function renderGrades() {
       var cls = activeClass, subj = activeSubject, sj = subjectByCode(subj);
-      $('daftar-nilai-title').innerText = 'Daftar Nilai ' + sj.name + ' — Kelas ' + cls;
+      $('daftar-nilai-title').innerText = 'Daftar Nilai ' + sj.name + ' — Kelas ' + cls; renderShareInfo();
       var list = studentsForSubject(cls, subj), g = getGrades(cls, subj), q = getQ(cls, subj);
       $('nilai-banner').innerHTML = (subj === 'PAI' || subj === 'BTA') ? '<div class="info-box"><i class="fa-solid fa-link"></i> Siswa diambil otomatis dari data Wali Kelas ' + cls + ', hanya yang beragama Islam (' + list.length + ' siswa).</div>' : (!canEditStudents(cls) ? '<div class="info-box"><i class="fa-solid fa-link"></i> Siswa diambil otomatis dari data Wali Kelas ' + cls + '.</div>' : '');
       $('tbody-grades').innerHTML = list.map(function (s, i) {
         var r = g[s.nisn] || { correct: 0, wrong: 0, empty: q, pgScore: 0, isianScore: 0, essayScore: 0, finalScore: 0, time: '' };
-        function inp(f, mx) { return '<td style="text-align:center;"><input type="number" min="0" max="' + mx + '" value="' + (r[f] || 0) + '"' + (isReadOnly() ? ' disabled' : '') + ' onchange="updateRowGrade(\'' + s.nisn + '\',\'' + f + '\',this.value)"></td>'; }
+        function inp(f, mx) { return '<td style="text-align:center;"><input type="number" min="0" max="' + mx + '" value="' + (r[f] || 0) + '"' + (isReadOnly() || isReceived(cls, subj) ? ' disabled' : '') + ' onchange="updateRowGrade(\'' + s.nisn + '\',\'' + f + '\',this.value)"></td>'; }
         return '<tr><td>' + (i + 1) + '</td><td style="font-weight:600;color:#fff;">' + esc(s.name) + '</td><td><code>' + s.nisn + '</code></td><td>' + esc(formatNis(s.nis) || '—') + '</td>' + inp('correct', 40) + inp('wrong', 40) + inp('empty', 40) + '<td style="text-align:center;font-weight:700;" id="pg-' + s.nisn + '">' + (r.pgScore || 0) + '</td>' + inp('isianScore', 100) + inp('essayScore', 100) + '<td style="text-align:center;font-weight:800;color:var(--gold-light);" id="fin-' + s.nisn + '">' + (r.finalScore || 0) + '</td><td style="font-size:.74rem;">' + esc(r.time || '-') + '</td>' + previewCell(r, s.nisn) + '</tr>';
       }).join('') || '<tr><td colspan="13" style="text-align:center;padding:24px;">Belum ada siswa. Data siswa diisi oleh Wali Kelas.</td></tr>';
     }
@@ -1962,8 +1967,73 @@
       o.innerHTML = '<div style="background:linear-gradient(160deg,#0A1F6B,#07164d);border:1px solid var(--glass-border);border-radius:16px;color:#fff;width:100%;max-width:760px;max-height:90vh;overflow:auto;padding:16px;">' + html + '</div>';
       document.body.appendChild(o); document.addEventListener('keydown', previewEsc);
     }
+    /* ==========================================================================
+       Kirim nilai hasil scan: Guru Mapel (PAI / Inggris / Koding / BTA) -> Wali Kelas tujuan (di dalam SIPINTAR).
+       Penanda disimpan di kunci cloud 'share:<kelas>' dan tersinkron ke akun wali kelas. Wali hanya dapat MELIHAT
+       (tab mapel, pratinjau, rekap per mapel, ekspor); nilai tetap diubah hanya oleh guru mapel.
+       ========================================================================== */
+    var SHAREABLE = ['PAI', 'Inggris', 'Koding', 'BTA'];
+    function shareKey(cls) { return 'share:' + cls; }
+    function getShares(cls) { var m = dbGet(shareKey(cls), {}) || {}, o = {}; for (var c in m) if (m[c] && !m[c].off) o[c] = m[c]; return o; }
+    function waliNames(cls) { var w = USERS.filter(function (u) { return !u.admin && !u.head && u.homeroom.indexOf(cls) >= 0; }); return w.map(function (u) { return u.name; }).join(' / '); }
+    function ownsSubject(u, cls, code) {
+      if (u.admin) return true;
+      if (code === 'PAI') return !!(u.pai && paiList(u).indexOf(cls) >= 0);
+      if (code === 'Inggris') return u.english.indexOf(cls) >= 0;
+      if (code === 'Koding') return u.coding.indexOf(cls) >= 0;
+      if (code === 'BTA') return u.bta.indexOf(cls) >= 0;
+      return false;
+    }
+    // Mapel kiriman untuk wali kelas (hanya-lihat). Tidak berlaku bila wali sendiri yang mengajar mapel itu.
+    function receivedSubjects(u, cls) {
+      if (!u || u.admin || u.head || u.homeroom.indexOf(cls) < 0) return [];
+      var sh = getShares(cls), out = [];
+      SHAREABLE.forEach(function (code) {
+        var e = sh[code]; if (!e || ownsSubject(u, cls, code) || !subjectEnabled(cls, code)) return;
+        out.push(Object.assign({}, subjectByCode(code), { received: true, from: e.name, at: e.at }));
+      });
+      return out;
+    }
+    function isReceived(cls, code) { return !!currentUser && receivedSubjects(currentUser, cls).some(function (s) { return s.code === code; }); }
+    function getViewSubjectsFor(u, cls) { return getSubjectsFor(u, cls).concat(receivedSubjects(u, cls)); }
+    function canShareSubject(cls, code) {
+      var u = currentUser; if (!u || isReadOnly() || SHAREABLE.indexOf(code) < 0 || !ownsSubject(u, cls, code)) return false;
+      return !(u.homeroom.indexOf(cls) >= 0 && !u.admin);   // wali yang mengajar mapel itu sendiri tidak perlu mengirim
+    }
+    function renderShareInfo() {
+      var b = $('btn-share-wali'), st = $('nilai-share-status'); if (!b || !st) return;
+      var cls = activeClass, code = activeSubject, can = canShareSubject(cls, code), rcv = isReceived(cls, code), e = getShares(cls)[code];
+      b.style.display = can ? '' : 'none';
+      var sc = $('btn-scan-subj'); if (sc) sc.style.display = rcv ? 'none' : '';
+      st.textContent = '';
+      if (rcv && e) { st.textContent = 'Nilai ini dikirim oleh Guru ' + e.name + ' pada ' + e.at + '. Anda hanya dapat melihatnya; perubahan dilakukan oleh guru mapel.'; return; }
+      if (!can) return;
+      var w = waliNames(cls);
+      st.textContent = e ? 'Sudah dikirim ke Wali Kelas ' + (w || cls) + ' pada ' + e.at + '. Perubahan nilai berikutnya otomatis tersinkron. ' : 'Belum dikirim ke Wali Kelas ' + (w || '(belum ada wali kelas)') + '. ';
+      if (e) { var t = document.createElement('button'); t.className = 'btn-act glass'; t.style.cssText = 'padding:2px 10px;font-size:.74rem;'; t.textContent = 'Tarik kembali'; t.onclick = unshareToWali; st.appendChild(t); }
+    }
+    function setShare(cls, code, off) {
+      var m = JSON.parse(JSON.stringify(dbGet(shareKey(cls), {}) || {}));
+      m[code] = { by: currentUser.nip, name: currentUser.name, at: new Date().toLocaleString('id-ID', { hour12: false }), ts: Date.now(), off: !!off };
+      dbSet(shareKey(cls), m, 'map');
+    }
+    function shareToWali() {
+      var cls = activeClass, code = activeSubject, sj = subjectByCode(code), wali = waliNames(cls);
+      if (!canShareSubject(cls, code)) { toast('Anda tidak dapat mengirim mapel ini.', 'err'); return; }
+      if (!wali) { toast('Kelas ' + cls + ' belum memiliki wali kelas. Hubungi admin.', 'err'); return; }
+      var n = Object.keys(getGrades(cls, code)).length;
+      if (!n) { toast('Belum ada nilai ' + sj.name + ' yang bisa dikirim. Scan LJK atau isi nilai dahulu.', 'err'); return; }
+      if (!confirm('Kirim nilai ' + sj.name + ' Kelas ' + cls + ' (' + n + ' siswa) ke Wali Kelas ' + wali + '?\n\nWali kelas dapat melihat nilai, hasil scan, dan jawaban yang salah. Perubahan nilai berikutnya otomatis ikut tersinkron. Anda bisa menariknya kembali kapan saja.')) return;
+      setShare(cls, code, false);
+      toast('Nilai ' + sj.name + ' Kelas ' + cls + ' dikirim ke Wali Kelas ' + wali + '.', 'ok'); renderShareInfo();
+    }
+    function unshareToWali() {
+      var cls = activeClass, code = activeSubject, sj = subjectByCode(code);
+      if (!canShareSubject(cls, code) || !confirm('Tarik kembali nilai ' + sj.name + ' Kelas ' + cls + ' dari Wali Kelas ' + waliNames(cls) + '?')) return;
+      setShare(cls, code, true); toast('Nilai ditarik kembali dari wali kelas.', 'ok'); renderShareInfo();
+    }
     function updateRowGrade(nisn, field, value) {
-      if (isReadOnly()) return;
+      if (isReadOnly() || isReceived(activeClass, activeSubject)) return;
       var cls = activeClass, subj = activeSubject, g = getGrades(cls, subj), q = getQ(cls, subj);
       var r = g[nisn] || { correct: 0, wrong: 0, empty: q, total: q, pgScore: 0, isianScore: 0, essayScore: 0, finalScore: 0, time: '' };
       r[field] = Math.max(0, parseFloat(value) || 0); var total = r.total || q; r.total = total;
@@ -1984,7 +2054,7 @@
       var sel = $('rekap-scope'), prev = sel.value, opts = [];
       var hsN = homeroomSubjectsFor(activeClass).length;
       if (hasHomeroomSubjects() && hsN) opts.push('<option value="HOMEROOM">Semua Mapel Kelas (' + hsN + ' mapel)</option>');
-      getSubjectsFor(currentUser, activeClass).forEach(function (s) { if (HOMEROOM_SUBJECTS.indexOf(s) < 0 && !HOMEROOM_SUBJECTS.some(function (h) { return h.code === s.code; })) opts.push('<option value="' + s.code + '">' + esc(s.name) + '</option>'); });
+      getViewSubjectsFor(currentUser, activeClass).forEach(function (s) { if (HOMEROOM_SUBJECTS.indexOf(s) < 0 && !HOMEROOM_SUBJECTS.some(function (h) { return h.code === s.code; })) opts.push('<option value="' + s.code + '">' + esc(s.name) + '</option>'); });
       sel.innerHTML = opts.join(''); if (prev && sel.querySelector('option[value="' + prev + '"]')) sel.value = prev;
     }
     function predikat(n) { return n >= 88 ? 'A' : n >= 75 ? 'B' : n >= 65 ? 'C' : 'D'; }
@@ -2652,7 +2722,7 @@
       classes.forEach(function (cls) {
         var all = getStudents(cls), list = studentScope(cls) === 'islam' ? all.filter(isMuslim) : all;
         list.forEach(function (st, i) { sis.push([cls, i + 1, st.name, st.nisn, formatNis(st.nis), genderText(st.gender), st.religion || '']); });
-        getSubjectsFor(u, cls).forEach(function (sj) {
+        getViewSubjectsFor(u, cls).forEach(function (sj) {
           var g = getGrades(cls, sj.code);
           studentsForSubject(cls, sj.code).forEach(function (st) { var x = g[st.nisn]; if (x) nil.push([cls, sj.name, st.name, st.nisn, formatNis(st.nis), x.correct || 0, x.wrong || 0, x.empty || 0, x.pgScore || 0, x.isianScore || 0, x.essayScore || 0, x.finalScore || 0, x.time || '']); });
         });
