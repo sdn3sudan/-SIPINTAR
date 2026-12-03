@@ -2054,14 +2054,45 @@ Gunakan berkas Code_SIPINTAR.gs (jangan diunggah ke GitHub) dan tempel di editor
       var sel = $('rekap-scope'), prev = sel.value, opts = [];
       var hsN = homeroomSubjectsFor(activeClass).length;
       if (hasHomeroomSubjects() && hsN) opts.push('<option value="HOMEROOM">Semua Mapel Kelas (' + hsN + ' mapel)</option>');
+      var exN = recapExtras(activeClass).length;
+      if (hasHomeroomSubjects() && hsN && exN) opts.push('<option value="ALL">Semua Mapel + Mapel Lain (' + (hsN + exN) + ' mapel)</option>');
       getViewSubjectsFor(currentUser, activeClass).forEach(function (s) { if (HOMEROOM_SUBJECTS.indexOf(s) < 0 && !HOMEROOM_SUBJECTS.some(function (h) { return h.code === s.code; })) opts.push('<option value="' + s.code + '">' + esc(s.name) + '</option>'); });
       sel.innerHTML = opts.join(''); if (prev && sel.querySelector('option[value="' + prev + '"]')) sel.value = prev;
     }
     function predikat(n) { return n >= 88 ? 'A' : n >= 75 ? 'B' : n >= 65 ? 'C' : 'D'; }
     function rankOf(sorted, val) { for (var i = 0; i < sorted.length; i++) if (sorted[i] === val) return i + 1; return sorted.length; }
+    // Mapel di luar mapel wali kelas yang dapat dilihat akun ini (mapel kiriman guru mapel, atau mapel yang diajar sendiri)
+    function recapExtras(cls) {
+      return getViewSubjectsFor(currentUser, cls).filter(function (s) { return !HOMEROOM_SUBJECTS.some(function (h) { return h.code === s.code; }); });
+    }
+    // Rekap gabungan: mapel wali kelas + mapel lain. Peringkat memakai rata-rata karena jumlah mapel tiap siswa bisa berbeda
+    // (PAI dan BTA hanya berlaku untuk siswa beragama Islam; mapel yang tidak berlaku tidak dihitung di jumlah maupun rata-rata).
+    function renderRecapAll(cls, th, tb) {
+      var SUBS = homeroomSubjectsFor(cls).concat(recapExtras(cls));
+      $('rekap-title').innerText = 'Rekapitulasi ' + SUBS.length + ' Mata Pelajaran (Wali Kelas + Mapel Lain) Kelas ' + cls + ' — peringkat berdasarkan rata-rata';
+      th.innerHTML = '<tr><th>No</th><th>Nama Siswa</th><th>NISN</th><th>NIS</th>' + SUBS.map(function (m) { return '<th style="text-align:center;">' + m.short + '</th>'; }).join('') + '<th style="text-align:center;">Jumlah</th><th style="text-align:center;color:var(--gold-light);">Rata-rata</th><th style="text-align:center;">Peringkat</th></tr>';
+      var gs = {}; SUBS.forEach(function (m) { gs[m.code] = getGrades(cls, m.code); });
+      var skipped = false;
+      var rows = getStudents(cls).map(function (s) {
+        var sum = 0, n = 0, sc = {};
+        SUBS.forEach(function (m) {
+          if ((m.code === 'PAI' || m.code === 'BTA') && !isMuslim(s)) { sc[m.code] = null; skipped = true; return; }
+          var v = gs[m.code][s.nisn] ? gs[m.code][s.nisn].finalScore || 0 : 0; sc[m.code] = v; sum += v; n++;
+        });
+        return { s: s, sc: sc, total: +sum.toFixed(1), avg: n ? +(sum / n).toFixed(1) : 0 };
+      });
+      var as = rows.map(function (r) { return r.avg; }).sort(function (a, b) { return b - a; });
+      tb.innerHTML = rows.map(function (r, i) {
+        return '<tr><td>' + (i + 1) + '</td><td style="font-weight:600;color:#fff;">' + esc(r.s.name) + '</td><td><code>' + r.s.nisn + '</code></td><td>' + esc(formatNis(r.s.nis) || '—') + '</td>'
+          + SUBS.map(function (m) { return '<td style="text-align:center;">' + (r.sc[m.code] === null ? '—' : r.sc[m.code]) + '</td>'; }).join('')
+          + '<td style="text-align:center;font-weight:700;color:#fff;">' + r.total + '</td><td style="text-align:center;font-weight:800;color:var(--gold-light);">' + r.avg + '</td><td style="text-align:center;"><span class="status-badge badge-done">#' + rankOf(as, r.avg) + '</span></td></tr>';
+      }).join('') || '<tr><td colspan="' + (SUBS.length + 7) + '" style="padding:20px;text-align:center;">Belum ada data siswa.</td></tr>';
+      if (rows.length && skipped) tb.innerHTML += '<tr><td colspan="' + (SUBS.length + 7) + '" style="padding:8px;text-align:left;font-size:.78rem;">— : mapel tidak berlaku untuk siswa tersebut (PAI/BTA hanya untuk siswa beragama Islam) dan tidak dihitung pada jumlah maupun rata-rata.</td></tr>';
+    }
     function renderRecapTable() {
       var cls = activeClass, scope = $('rekap-scope').value, th = $('thead-recap'), tb = $('tbody-recap');
       if (!scope) { th.innerHTML = ''; tb.innerHTML = '<tr><td style="padding:20px;">Tidak ada mapel.</td></tr>'; return; }
+      if (scope === 'ALL') { renderRecapAll(cls, th, tb); return; }
       if (scope === 'HOMEROOM') {
         var HS = homeroomSubjectsFor(cls);
         $('rekap-title').innerText = 'Rekapitulasi ' + HS.length + ' Mata Pelajaran Kelas ' + cls;
